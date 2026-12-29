@@ -23,6 +23,7 @@ const claudeAndDatadogRejectRules = [
   "DOMAIN-SUFFIX,claudemcpcontent.com,REJECT",
   "DOMAIN-SUFFIX,claudeusercontent.com,REJECT",
   "IP-CIDR,160.79.104.0/23,REJECT,no-resolve",
+  "IP-CIDR,153.61.224.0/22,REJECT,no-resolve",
   "IP-CIDR6,2607:6bc0::/48,REJECT,no-resolve"
 ];
 const asnRejectRule = "IP-ASN,399358,REJECT,no-resolve";
@@ -206,10 +207,6 @@ const ruleProviders = {
 // 规则
 const rules = [
   // 自定义规则
-  "DOMAIN-SUFFIX,google.com,谷歌服务", // Google
-  "DOMAIN-SUFFIX,googleapis.cn,谷歌服务", // Google服务
-  "DOMAIN-SUFFIX,gstatic.com,谷歌服务", // Google静态资源
-  "DOMAIN-SUFFIX,xn--ngstr-lra8j.com,谷歌服务", // Google Play下载服务
   "DOMAIN-SUFFIX,github.io,节点选择", // Github Pages
   "DOMAIN,v2rayse.com,节点选择", // V2rayse节点工具
   // Loyalsoldier 规则集
@@ -226,6 +223,11 @@ const rules = [
   "RULE-SET,BilibiliHMT,哔哩哔哩港澳台",
   "RULE-SET,AI,AI",
   "RULE-SET,TikTok,TikTok",
+  // Google 自定义补充规则（放在 AI / YouTube 等专项分流之后，避免提前遮蔽 *.google.com 子域名）
+  "DOMAIN-SUFFIX,google.com,谷歌服务", // Google
+  "DOMAIN-SUFFIX,googleapis.cn,谷歌服务", // Google服务
+  "DOMAIN-SUFFIX,gstatic.com,谷歌服务", // Google静态资源
+  "DOMAIN-SUFFIX,xn--ngstr-lra8j.com,谷歌服务", // Google Play下载服务
   "RULE-SET,google,谷歌服务",
   "RULE-SET,proxy,节点选择",
   "RULE-SET,gfw,节点选择",
@@ -241,6 +243,9 @@ const rules = [
   "MATCH,漏网之鱼"
 ];
 
+// 机场信息节点过滤正则（避免在 Mihomo 多正则分隔符中误用反引号）
+const INFO_NODE_EXCLUDE_FILTER = "官网|套餐|流量|异常|剩余";
+
 // 代理组通用配置
 const groupBaseOption = {
   "interval": 300,
@@ -253,15 +258,32 @@ const groupBaseOption = {
 
 // 程序入口
 function main(config) {
-  const proxyCount = config?.proxies?.length ?? 0;
+  if (!config || typeof config !== "object") {
+    throw new Error("配置文件格式无效");
+  }
+
+  const proxyCount = Array.isArray(config.proxies) ? config.proxies.length : 0;
+  const proxyProviders = config["proxy-providers"];
   const proxyProviderCount =
-    typeof config?.["proxy-providers"] === "object" ? Object.keys(config["proxy-providers"]).length : 0;
+    proxyProviders && typeof proxyProviders === "object" && !Array.isArray(proxyProviders)
+      ? Object.keys(proxyProviders).length
+      : 0;
   if (proxyCount === 0 && proxyProviderCount === 0) {
     throw new Error("配置文件中未找到任何代理");
   }
 
-  // 覆盖原配置中DNS配置
-  config["dns"] = dnsConfig;
+  // 覆盖原配置中DNS配置（拷贝数组与嵌套映射，避免污染模块常量）
+  config["dns"] = {
+    ...dnsConfig,
+    "fake-ip-filter": [...dnsConfig["fake-ip-filter"]],
+    "default-nameserver": [...dnsConfig["default-nameserver"]],
+    "nameserver": [...dnsConfig["nameserver"]],
+    "proxy-server-nameserver": [...dnsConfig["proxy-server-nameserver"]],
+    "direct-nameserver": [...dnsConfig["direct-nameserver"]],
+    "nameserver-policy": {
+      "geosite:private,cn": [...domesticNameservers]
+    }
+  };
 
   // 覆盖原配置中的代理组
   config["proxy-groups"] = [
@@ -270,7 +292,7 @@ function main(config) {
       "name": "节点选择",
       "type": "select",
       "include-all": true,
-      "filter": "^(?!.*(官网|套餐|流量|异常|剩余)).*$",
+      "exclude-filter": INFO_NODE_EXCLUDE_FILTER,
       "icon": "https://fastly.jsdelivr.net/gh/clash-verge-rev/clash-verge-rev.github.io@main/docs/assets/icons/adjust.svg"
     },
     {
@@ -279,6 +301,7 @@ function main(config) {
       "type": "select",
       "proxies": ["节点选择", "全局直连"],
       "include-all": true,
+      "exclude-filter": INFO_NODE_EXCLUDE_FILTER,
       "icon": "https://fastly.jsdelivr.net/gh/clash-verge-rev/clash-verge-rev.github.io@main/docs/assets/icons/google.svg"
     },
     {
@@ -287,6 +310,7 @@ function main(config) {
       "type": "select",
       "proxies": ["节点选择", "全局直连"],
       "include-all": true,
+      "exclude-filter": INFO_NODE_EXCLUDE_FILTER,
       "icon": "https://fastly.jsdelivr.net/gh/clash-verge-rev/clash-verge-rev.github.io@main/docs/assets/icons/youtube.svg"
     },
     {
@@ -295,6 +319,7 @@ function main(config) {
       "type": "select",
       "proxies": ["节点选择", "全局直连"],
       "include-all": true,
+      "exclude-filter": INFO_NODE_EXCLUDE_FILTER,
       "icon": "https://fastly.jsdelivr.net/gh/xiaolin-007/clash@main/icon/netflix.svg"
     },
     {
@@ -303,6 +328,7 @@ function main(config) {
       "type": "select",
       "proxies": ["节点选择", "全局直连"],
       "include-all": true,
+      "exclude-filter": INFO_NODE_EXCLUDE_FILTER,
       "icon": "https://fastly.jsdelivr.net/gh/clash-verge-rev/clash-verge-rev.github.io@main/docs/assets/icons/telegram.svg"
     },
     {
@@ -310,6 +336,7 @@ function main(config) {
       "name": "AI",
       "type": "select",
       "include-all": true,
+      "exclude-filter": INFO_NODE_EXCLUDE_FILTER,
       "proxies": ["节点选择"],
       "icon": "https://fastly.jsdelivr.net/gh/clash-verge-rev/clash-verge-rev.github.io@main/docs/assets/icons/chatgpt.svg"
     },
@@ -318,6 +345,7 @@ function main(config) {
       "name": "TikTok",
       "type": "select",
       "include-all": true,
+      "exclude-filter": INFO_NODE_EXCLUDE_FILTER,
       "proxies": ["节点选择"],
       "icon": "https://fastly.jsdelivr.net/gh/xiaolin-007/clash@main/icon/tiktok.svg"
     },
@@ -327,6 +355,7 @@ function main(config) {
       "type": "select",
       "proxies": ["全局直连", "节点选择"],
       "include-all": true,
+      "exclude-filter": INFO_NODE_EXCLUDE_FILTER,
       "icon": "https://fastly.jsdelivr.net/gh/clash-verge-rev/clash-verge-rev.github.io@main/docs/assets/icons/microsoft.svg"
     },
     {
@@ -335,14 +364,16 @@ function main(config) {
       "type": "select",
       "proxies": ["全局直连", "节点选择"],
       "include-all": true,
+      "exclude-filter": INFO_NODE_EXCLUDE_FILTER,
       "icon": "https://fastly.jsdelivr.net/gh/xiaolin-007/clash@main/icon/iCloud.svg"
     },
     {
       ...groupBaseOption,
       "name": "苹果服务",
       "type": "select",
-      "proxies": ["节点选择", "全局直连"],
+      "proxies": ["全局直连", "节点选择"],
       "include-all": true,
+      "exclude-filter": INFO_NODE_EXCLUDE_FILTER,
       "icon": "https://fastly.jsdelivr.net/gh/clash-verge-rev/clash-verge-rev.github.io@main/docs/assets/icons/apple.svg"
     },
     {
@@ -351,16 +382,17 @@ function main(config) {
       "type": "select",
       "proxies": ["节点选择"],
       "include-all": true,
-      "filter": "(?i)台|tw|TW",
+      "filter": "(?i)台|tw",
+      "exclude-filter": INFO_NODE_EXCLUDE_FILTER,
       "icon": "https://fastly.jsdelivr.net/gh/xiaolin-007/clash@main/icon/Bahamut.svg"
     },
     {
       ...groupBaseOption,
       "name": "哔哩哔哩港澳台",
       "type": "select",
-      "proxies": ["全局直连", "节点选择"],
+      "proxies": ["节点选择", "全局直连"],
       "include-all": true,
-      "filter": "^(?!.*(官网|套餐|流量|异常|剩余)).*$",
+      "exclude-filter": INFO_NODE_EXCLUDE_FILTER,
       "icon": "https://fastly.jsdelivr.net/gh/xiaolin-007/clash@main/icon/bilibili.svg"
     },
     {
@@ -369,6 +401,7 @@ function main(config) {
       "type": "select",
       "proxies": ["节点选择", "全局直连"],
       "include-all": true,
+      "exclude-filter": INFO_NODE_EXCLUDE_FILTER,
       "icon": "https://fastly.jsdelivr.net/gh/xiaolin-007/clash@main/icon/spotify.svg"
     },
     {
@@ -383,15 +416,7 @@ function main(config) {
       "name": "全局直连",
       "type": "select",
       "proxies": ["DIRECT", "节点选择"],
-      "include-all": true,
       "icon": "https://fastly.jsdelivr.net/gh/clash-verge-rev/clash-verge-rev.github.io@main/docs/assets/icons/link.svg"
-    },
-    {
-      ...groupBaseOption,
-      "name": "全局拦截",
-      "type": "select",
-      "proxies": ["REJECT", "DIRECT"],
-      "icon": "https://fastly.jsdelivr.net/gh/clash-verge-rev/clash-verge-rev.github.io@main/docs/assets/icons/block.svg"
     },
     {
       ...groupBaseOption,
@@ -399,7 +424,7 @@ function main(config) {
       "type": "select",
       "proxies": ["节点选择", "全局直连"],
       "include-all": true,
-      "filter": "^(?!.*(官网|套餐|流量|异常|剩余)).*$",
+      "exclude-filter": INFO_NODE_EXCLUDE_FILTER,
       "icon": "https://fastly.jsdelivr.net/gh/clash-verge-rev/clash-verge-rev.github.io@main/docs/assets/icons/fish.svg"
     }
   ];
@@ -409,18 +434,27 @@ function main(config) {
   if (ENABLE_ASN_RULE) {
     prependRules.push(asnRejectRule);
   }
-  const existingSet = new Set(rules);
-  const uniquePrepended = prependRules.filter((r) => !existingSet.has(r));
+  const seen = new Set(rules);
+  const uniquePrepended = prependRules.filter((r) => {
+    if (seen.has(r)) return false;
+    seen.add(r);
+    return true;
+  });
 
-  // 覆盖原配置中的规则集与规则
-  config["rule-providers"] = ruleProviders;
+  // 覆盖原配置中的规则集与规则（拷贝避免运行期污染模块常量）
+  const clonedRuleProviders = {};
+  Object.keys(ruleProviders).forEach((name) => {
+    clonedRuleProviders[name] = { ...ruleProviders[name] };
+  });
+  config["rule-providers"] = clonedRuleProviders;
   config["rules"] = [...uniquePrepended, ...rules];
 
-  // 添加判断
-  if (config["proxies"]) {
-    config["proxies"].forEach(proxy => {
-      // 为每个节点设置 udp = true
-      proxy.udp = true;
+  // 为订阅内联节点开启 UDP（proxy-providers 节点需在对应 provider 的 override 中配置）
+  if (Array.isArray(config["proxies"])) {
+    config["proxies"].forEach((proxy) => {
+      if (proxy && typeof proxy === "object") {
+        proxy.udp = true;
+      }
     });
   }
 
